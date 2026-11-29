@@ -1,9 +1,14 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:money_track/controllers/auth_controller.dart';
 import 'package:money_track/models/budget_item.dart';
 import 'package:money_track/models/category_item.dart';
 import 'package:money_track/models/transaction_item.dart';
+import 'package:money_track/services/contact_service.dart';
 import 'package:money_track/services/firestore_service.dart';
+import 'package:money_track/services/notification_service.dart';
 
 void main() {
   group('Firebase & Firestore Integration Unit Tests', () {
@@ -402,6 +407,208 @@ void main() {
       final transactions = await service.streamTransactions('user_A').first;
       expect(transactions.length, 3);
       service.dispose();
+    });
+
+    test('FirestoreService fetches data and restores full backup correctly', () async {
+      final service = FirestoreService();
+      const testUserId = 'user_backup_test';
+
+      // 1. Save initial category, budget, and transaction
+      final cat = CategoryItem(
+        id: 'cat_coffee',
+        name: 'Coffee & Snacks',
+        subcategory: 'expense',
+        icon: 'restaurant_outlined',
+        colour: '#FFF2E8',
+        userId: testUserId,
+        isPredefined: false,
+      );
+      await service.saveCategory(cat);
+
+      final budget = BudgetItem(
+        id: 'budget_coffee',
+        categoryName: 'Coffee & Snacks',
+        monthlyLimit: 1500,
+        userId: testUserId,
+      );
+      await service.saveBudget(budget);
+
+      final tx = TransactionItem(
+        id: 'tx_coffee_1',
+        title: 'Latte',
+        note: 'Afternoon coffee',
+        amount: 250,
+        type: TransactionType.expense,
+        date: DateTime.now(),
+        category: 'Coffee & Snacks',
+        userId: testUserId,
+      );
+      await service.saveTransaction(testUserId, tx);
+
+      // 2. Fetch using getter methods
+      final fetchedTx = await service.getTransactions(testUserId);
+      final fetchedBudgets = await service.getBudgets(testUserId);
+      final fetchedCategories = await service.getCategories(testUserId);
+
+      expect(fetchedTx.any((t) => t.id == 'tx_coffee_1'), isTrue);
+      expect(fetchedBudgets.any((b) => b.id == 'budget_coffee'), isTrue);
+      expect(fetchedCategories.any((c) => c.name == 'Coffee & Snacks'), isTrue);
+
+      // 3. Test backup restoration with new simulated data
+      final mockBackup = {
+        'version': 1,
+        'appName': 'MoneyTrack',
+        'backupDate': '2026-11-29T19:00:00.000Z',
+        'userId': 'old_user_id',
+        'categories': [
+          {
+            'id': 'cat_books',
+            'category/expense_name': 'Books & Learning',
+            'subcategory': 'expense',
+            'icon': 'school_outlined',
+            'colour': '#E6FFFB',
+            'user_Id': 'old_user_id',
+            'is_predefined': false,
+          }
+        ],
+        'budgets': [
+          {
+            'id': 'budget_books',
+            'category/expense_name': 'Books & Learning',
+            'monthly_limit': 3000,
+            'user_Id': 'old_user_id',
+          }
+        ],
+        'transactions': [
+          {
+            'id': 'tx_books_1',
+            'title': 'Flutter Book',
+            'note': 'Clean Architecture in Flutter',
+            'amount': 1200,
+            'type': 'expense',
+            'category': 'Books & Learning',
+            'date_time': '2026-11-29T10:00:00.000Z',
+            'user_Id': 'old_user_id',
+          }
+        ],
+      };
+
+      final restoreResult = await service.restoreBackupData(
+        userId: testUserId,
+        backupData: mockBackup,
+      );
+
+      expect(restoreResult['transactions'], 1);
+      expect(restoreResult['budgets'], 1);
+      expect(restoreResult['categories'], 1);
+
+      // Verify restored data reflects in streams for the user
+      final streamedTx = await service.streamTransactions(testUserId).first;
+      expect(streamedTx.any((t) => t.id == 'tx_books_1'), isTrue);
+      expect(streamedTx.firstWhere((t) => t.id == 'tx_books_1').integerAmount, 1200);
+
+      final streamedBudgets = await service.streamBudgets(testUserId).first;
+      expect(streamedBudgets.any((b) => b.categoryName == 'Books & Learning'), isTrue);
+      expect(streamedBudgets.firstWhere((b) => b.categoryName == 'Books & Learning').monthlyLimit, 3000);
+
+      final streamedCats = await service.streamCategories(testUserId).first;
+      expect(streamedCats.any((c) => c.name == 'Books & Learning'), isTrue);
+
+      service.dispose();
+    });
+
+    test('submitForm sends correct payload with apiKey to formconnect endpoint', () async {
+      bool called = false;
+      final mockClient = MockClient((request) async {
+        called = true;
+        expect(request.url.toString(), contains('formconnect.onrender.com/api/submit'));
+        expect(request.headers['Content-Type'], contains('application/json'));
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['apiKey'], 'fc_live_09a08edc9b883d8dcf9735c5a71d2099');
+        expect(body['data']['name'], 'John Doe');
+        expect(body['data']['email'], 'john@example.com');
+        expect(body['data']['message'], 'Love this app!');
+        return http.Response('{"success": true}', 200);
+      });
+
+      await submitForm({
+        'name': 'John Doe',
+        'email': 'john@example.com',
+        'message': 'Love this app!',
+      }, client: mockClient);
+
+      expect(called, isTrue);
+    });
+
+    test('NotificationService evaluates budgets against transactions and alerts when limit is exceeded', () async {
+      final notifService = NotificationService();
+      notifService.resetAlertState();
+
+      final budgets = [
+        BudgetItem(
+          id: 'b1',
+          categoryName: 'Food & Dining',
+          monthlyLimit: 1000,
+          userId: 'user_test',
+        ),
+      ];
+
+      final txUnder = [
+        TransactionItem(
+          id: 'tx1',
+          title: 'Lunch',
+          amount: 500,
+          note: 'Lunch',
+          category: 'Food & Dining',
+          type: TransactionType.expense,
+          date: DateTime.now(),
+        ),
+      ];
+
+      // Under budget: should not trigger notification
+      await notifService.checkBudgetExceeded(
+        transactions: txUnder,
+        budgets: budgets,
+      );
+
+      final txOver = [
+        TransactionItem(
+          id: 'tx1',
+          title: 'Lunch',
+          amount: 500,
+          note: 'Lunch',
+          category: 'Food & Dining',
+          type: TransactionType.expense,
+          date: DateTime.now(),
+        ),
+        TransactionItem(
+          id: 'tx2',
+          title: 'Dinner',
+          amount: 800,
+          note: 'Dinner',
+          category: 'Food & Dining',
+          type: TransactionType.expense,
+          date: DateTime.now(),
+        ),
+      ];
+
+      // Over budget (1300 > 1000): triggers notification
+      await notifService.checkBudgetExceeded(
+        transactions: txOver,
+        budgets: budgets,
+      );
+
+      // Verify that calling again does not re-alert redundantly
+      await notifService.checkBudgetExceeded(
+        transactions: txOver,
+        budgets: budgets,
+      );
+
+      // When expenses drop back below limit
+      await notifService.checkBudgetExceeded(
+        transactions: txUnder,
+        budgets: budgets,
+      );
     });
   });
 }

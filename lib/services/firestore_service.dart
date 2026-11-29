@@ -370,6 +370,176 @@ class FirestoreService {
     }
   }
 
+  /// Retrieves transactions once for export or backup
+  Future<List<TransactionItem>> getTransactions(String userId) async {
+    final ref = _userTransactionsRef(userId);
+    if (ref != null) {
+      try {
+        final snap = await ref.orderBy('date', descending: true).get();
+        if (snap.docs.isNotEmpty) {
+          return snap.docs
+              .map((doc) => TransactionItem.fromMap(doc.id, doc.data()))
+              .toList();
+        }
+      } catch (e) {
+        debugPrint('Error getting user transactions from Firestore: $e');
+      }
+    }
+    return List.from(_localFallback);
+  }
+
+  /// Retrieves user's budgets once for backup
+  Future<List<BudgetItem>> getBudgets(String userId) async {
+    if (_firestore != null) {
+      try {
+        final targetUserIds = {'all', if (userId.isNotEmpty) userId}.toList();
+        final snap = await _firestore
+            .collection('budgets')
+            .where('user_Id', whereIn: targetUserIds)
+            .get();
+        if (snap.docs.isNotEmpty) {
+          return snap.docs
+              .map((doc) => BudgetItem.fromMap(doc.id, doc.data()))
+              .toList();
+        }
+      } catch (e) {
+        debugPrint('Error getting budgets from Firestore: $e');
+      }
+    }
+    return _localBudgetsFallback
+        .where((b) => b.userId == 'all' || b.userId == userId)
+        .toList();
+  }
+
+  /// Retrieves categories once for backup
+  Future<List<CategoryItem>> getCategories(String userId) async {
+    if (_firestore != null) {
+      try {
+        final targetUserIds = {'all', if (userId.isNotEmpty) userId}.toList();
+        final snap = await _firestore
+            .collection('categories')
+            .where('user_Id', whereIn: targetUserIds)
+            .get();
+        final loaded = snap.docs
+            .map((doc) => CategoryItem.fromMap(doc.id, doc.data()))
+            .toList();
+        final Map<String, CategoryItem> map = {};
+        for (final cat in CategoryItem.predefinedCategories) {
+          map[cat.name.toLowerCase()] = cat;
+        }
+        for (final cat in loaded) {
+          map[cat.name.toLowerCase()] = cat;
+        }
+        return map.values.toList();
+      } catch (e) {
+        debugPrint('Error getting categories from Firestore: $e');
+      }
+    }
+    return _localCategoriesFallback
+        .where((c) => c.userId == 'all' || c.userId == userId)
+        .toList();
+  }
+
+  /// Restores complete backup (transactions, budgets, categories)
+  Future<Map<String, int>> restoreBackupData({
+    required String userId,
+    required Map<String, dynamic> backupData,
+  }) async {
+    int restoredTx = 0;
+    int restoredBudgets = 0;
+    int restoredCategories = 0;
+
+    final rawData = (backupData['data'] is Map<String, dynamic>)
+        ? backupData['data'] as Map<String, dynamic>
+        : backupData;
+
+    // 1. Categories
+    final rawCategories = rawData['categories'];
+    if (rawCategories is List) {
+      for (final item in rawCategories) {
+        if (item is Map) {
+          try {
+            final map = Map<String, dynamic>.from(item);
+            final id = (map['id'] ?? 'cat_${DateTime.now().microsecondsSinceEpoch}').toString();
+            final isPredefined = map['is_predefined'] == true;
+            final catItem = CategoryItem.fromMap(id, map);
+            final resolvedCat = CategoryItem(
+              id: catItem.id,
+              name: catItem.name,
+              subcategory: catItem.subcategory,
+              icon: catItem.icon,
+              colour: catItem.colour,
+              userId: isPredefined ? 'all' : (userId.isNotEmpty ? userId : catItem.userId),
+              isPredefined: isPredefined,
+            );
+            await saveCategory(resolvedCat);
+            restoredCategories++;
+          } catch (e) {
+            debugPrint('Error restoring category item: $e');
+          }
+        }
+      }
+    }
+
+    // 2. Budgets
+    final rawBudgets = rawData['budgets'];
+    if (rawBudgets is List) {
+      for (final item in rawBudgets) {
+        if (item is Map) {
+          try {
+            final map = Map<String, dynamic>.from(item);
+            final id = (map['id'] ?? 'budget_${DateTime.now().microsecondsSinceEpoch}').toString();
+            final budgetItem = BudgetItem.fromMap(id, map);
+            final resolvedBudget = BudgetItem(
+              id: budgetItem.id,
+              categoryName: budgetItem.categoryName,
+              monthlyLimit: budgetItem.monthlyLimit,
+              userId: userId.isNotEmpty ? userId : budgetItem.userId,
+            );
+            await saveBudget(resolvedBudget);
+            restoredBudgets++;
+          } catch (e) {
+            debugPrint('Error restoring budget item: $e');
+          }
+        }
+      }
+    }
+
+    // 3. Transactions
+    final rawTransactions = rawData['transactions'];
+    if (rawTransactions is List) {
+      for (final item in rawTransactions) {
+        if (item is Map) {
+          try {
+            final map = Map<String, dynamic>.from(item);
+            final id = (map['id'] ?? 'tx_${DateTime.now().microsecondsSinceEpoch}').toString();
+            final txItem = TransactionItem.fromMap(id, map);
+            final resolvedTx = TransactionItem(
+              id: txItem.id,
+              title: txItem.title,
+              note: txItem.note,
+              amount: txItem.amount,
+              type: txItem.type,
+              date: txItem.date,
+              category: txItem.category,
+              userId: userId.isNotEmpty ? userId : txItem.userId,
+            );
+            await saveTransaction(userId, resolvedTx);
+            restoredTx++;
+          } catch (e) {
+            debugPrint('Error restoring transaction item: $e');
+          }
+        }
+      }
+    }
+
+    return {
+      'transactions': restoredTx,
+      'budgets': restoredBudgets,
+      'categories': restoredCategories,
+    };
+  }
+
   void dispose() {
     _fallbackController.close();
     _categoriesFallbackController.close();

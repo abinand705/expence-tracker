@@ -6,6 +6,7 @@ import '../models/budget_item.dart';
 import '../models/category_item.dart';
 import '../models/transaction_item.dart';
 import '../services/firestore_service.dart';
+import '../services/notification_service.dart';
 
 typedef BudgetLimit = BudgetItem;
 
@@ -216,6 +217,10 @@ class _BudgetsScreenState extends State<BudgetsScreen>
         _budgets.clear();
         _budgets.addAll(items);
       });
+      NotificationService().checkBudgetExceeded(
+        transactions: widget.transactions,
+        budgets: _budgets,
+      );
     });
   }
 
@@ -383,6 +388,10 @@ class _BudgetsScreenState extends State<BudgetsScreen>
                       _budgets.removeWhere((b) => b.categoryName == selectedCat);
                       _budgets.add(budgetItem);
                     });
+                    NotificationService().checkBudgetExceeded(
+                      transactions: widget.transactions,
+                      budgets: _budgets,
+                    );
 
                     Navigator.of(ctx).pop();
 
@@ -814,6 +823,86 @@ class _BudgetsScreenState extends State<BudgetsScreen>
     );
   }
 
+  void _confirmDeleteBudget(int index) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = isDark ? Colors.white : const Color(0xFF1E293B);
+    final budgetToDelete = _budgets[index];
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Theme.of(context).cardColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          'Delete Budget?',
+          style: TextStyle(color: textColor, fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          'Are you sure you want to delete the budget limit for "${budgetToDelete.categoryName}"?',
+          style: TextStyle(
+            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+            fontSize: 14,
+            height: 1.4,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(
+              'Cancel',
+              style: TextStyle(
+                color:
+                    isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final userId = widget.authController?.userId ?? 'guest_user';
+              setState(() => _budgets.removeAt(index));
+              try {
+                await _firestoreService.deleteBudget(
+                  budgetToDelete.id,
+                  userId: userId,
+                );
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Removed budget for "${budgetToDelete.categoryName}"',
+                      ),
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      backgroundColor: Colors.red.shade700,
+                      content: Text('Failed to delete budget: $e'),
+                      duration: const Duration(seconds: 3),
+                    ),
+                  );
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1031,37 +1120,7 @@ class _BudgetsScreenState extends State<BudgetsScreen>
                       size: 18,
                       color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
                     ),
-                    onPressed: () async {
-                      final budgetToDelete = _budgets[index];
-                      final userId = widget.authController?.userId ?? 'guest_user';
-                      setState(() => _budgets.removeAt(index));
-                      try {
-                        await _firestoreService.deleteBudget(
-                          budgetToDelete.id,
-                          userId: userId,
-                        );
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Removed budget for "${budgetToDelete.categoryName}"',
-                              ),
-                              duration: const Duration(seconds: 2),
-                            ),
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              backgroundColor: Colors.red.shade700,
-                              content: Text('Failed to delete budget: $e'),
-                              duration: const Duration(seconds: 3),
-                            ),
-                          );
-                        }
-                      }
-                    },
+                    onPressed: () => _confirmDeleteBudget(index),
                   ),
                 ],
               ),

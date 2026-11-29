@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import '../controllers/auth_controller.dart';
-import '../models/transaction_item.dart';
 import '../theme/app_theme.dart';
-import '../widgets/add_transaction_sheet.dart';
 import 'auth_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -121,25 +119,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             }),
           ],
         ),
-      ),
-    );
-  }
-
-  void _previewQuickExpense() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).cardColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => AddTransactionSheet(
-        initialType: TransactionType.expense,
-        onAdd: (tx) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Test expense added: ₹ ${tx.amount}')),
-          );
-        },
       ),
     );
   }
@@ -466,23 +445,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             setState(() => _shakeAnywhere = val),
                       ),
                     ),
-                    Divider(height: 1, indent: 60, color: dividerColor),
-
-                    // Preview Quick Expense Panel
-                    _buildSettingsTile(
-                      icon: Icons.bolt_rounded,
-                      iconColor: iconColor,
-                      title: 'Preview Quick Expense Panel',
-                      titleColor: textColor,
-                      subtitle: 'Tap to test the quick expense popup',
-                      subtitleColor: subtitleColor,
-                      trailing: const Icon(
-                        Icons.chevron_right,
-                        color: Color(0xFF94A3B8),
-                        size: 20,
-                      ),
-                      onTap: _previewQuickExpense,
-                    ),
                   ],
                 ),
               ),
@@ -516,29 +478,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 child: Column(
                   children: [
-                    // Export to CSV
-                    _buildSettingsTile(
-                      icon: Icons.download_rounded,
-                      iconColor: iconColor,
-                      title: 'Export to CSV',
-                      titleColor: textColor,
-                      subtitle: 'Download or share your full transaction history',
-                      subtitleColor: subtitleColor,
-                      trailing: const Icon(
-                        Icons.chevron_right,
-                        color: Color(0xFF94A3B8),
-                        size: 20,
-                      ),
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Transaction history exported as CSV'),
-                          ),
-                        );
-                      },
-                    ),
-                    Divider(height: 1, indent: 60, color: dividerColor),
-
                     // Clear All Data
                     _buildSettingsTile(
                       icon: Icons.delete_outline_rounded,

@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import '../controllers/auth_controller.dart';
 import '../screens/auth_screen.dart';
+import '../services/firestore_service.dart';
+import 'backup_restore_sheet.dart';
+import 'contact_us_sheet.dart';
+import 'export_data_sheet.dart';
 
 class AppDrawer extends StatelessWidget {
   final int selectedIndex;
@@ -8,6 +12,8 @@ class AppDrawer extends StatelessWidget {
   final VoidCallback? onOpenSettings;
   final AuthController? authController;
   final VoidCallback? onOpenAuth;
+  final FirestoreService? firestoreService;
+  final VoidCallback? onDataRestored;
 
   const AppDrawer({
     super.key,
@@ -16,6 +22,8 @@ class AppDrawer extends StatelessWidget {
     this.onOpenSettings,
     this.authController,
     this.onOpenAuth,
+    this.firestoreService,
+    this.onDataRestored,
   });
 
   @override
@@ -144,13 +152,16 @@ class AppDrawer extends StatelessWidget {
                   ),
                   _buildActionItem(
                     icon: Icons.file_download_outlined,
-                    title: 'Export Data (CSV / JSON)',
+                    title: 'Export Data',
                     onTap: () {
                       Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Export data feature coming soon'),
-                        ),
+                      final effectiveService =
+                          firestoreService ?? FirestoreService();
+                      final userId = authController?.userId ?? 'guest_user';
+                      ExportDataSheet.show(
+                        context,
+                        userId: userId,
+                        firestoreService: effectiveService,
                       );
                     },
                   ),
@@ -159,10 +170,14 @@ class AppDrawer extends StatelessWidget {
                     title: 'Backup & Restore',
                     onTap: () {
                       Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Offline backup saved securely on device'),
-                        ),
+                      final effectiveService =
+                          firestoreService ?? FirestoreService();
+                      final userId = authController?.userId ?? 'guest_user';
+                      BackupRestoreSheet.show(
+                        context,
+                        userId: userId,
+                        firestoreService: effectiveService,
+                        onDataRestored: onDataRestored,
                       );
                     },
                   ),
@@ -174,27 +189,6 @@ class AppDrawer extends StatelessWidget {
                       onOpenSettings?.call();
                     },
                   ),
-                  if (isLoggedIn)
-                    _buildActionItem(
-                      icon: Icons.logout_rounded,
-                      title: 'Sign Out',
-                      titleColor: const Color(0xFFDC2626),
-                      iconColor: const Color(0xFFDC2626),
-                      onTap: () {
-                        _confirmSignOut(context);
-                      },
-                    )
-                  else
-                    _buildActionItem(
-                      icon: Icons.login_rounded,
-                      title: 'Sign In / Register',
-                      titleColor: isDark ? const Color(0xFF34D399) : const Color(0xFF0A3026),
-                      iconColor: isDark ? const Color(0xFF34D399) : const Color(0xFF0A3026),
-                      onTap: () {
-                        Navigator.pop(context);
-                        onOpenAuth?.call();
-                      },
-                    ),
                   _buildActionItem(
                     icon: Icons.info_outline_rounded,
                     title: 'About MoneyTrack',
@@ -221,6 +215,41 @@ class AppDrawer extends StatelessWidget {
                       );
                     },
                   ),
+                  _buildActionItem(
+                    icon: Icons.contact_support_outlined,
+                    title: 'Contact US',
+                    onTap: () {
+                      Navigator.pop(context);
+                      final effectiveService =
+                          firestoreService ?? FirestoreService();
+                      ContactUsSheet.show(
+                        context,
+                        authController: authController,
+                        firestoreService: effectiveService,
+                      );
+                    },
+                  ),
+                  if (isLoggedIn)
+                    _buildActionItem(
+                      icon: Icons.logout_rounded,
+                      title: 'Sign Out',
+                      titleColor: const Color(0xFFDC2626),
+                      iconColor: const Color(0xFFDC2626),
+                      onTap: () {
+                        _confirmSignOut(context);
+                      },
+                    )
+                  else
+                    _buildActionItem(
+                      icon: Icons.login_rounded,
+                      title: 'Sign In / Register',
+                      titleColor: isDark ? const Color(0xFF34D399) : const Color(0xFF0A3026),
+                      iconColor: isDark ? const Color(0xFF34D399) : const Color(0xFF0A3026),
+                      onTap: () {
+                        Navigator.pop(context);
+                        onOpenAuth?.call();
+                      },
+                    ),
                 ],
               ),
             ),

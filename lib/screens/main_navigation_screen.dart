@@ -2,8 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shake/shake.dart';
 import '../controllers/auth_controller.dart';
+import '../models/budget_item.dart';
 import '../models/transaction_item.dart';
 import '../services/firestore_service.dart';
+import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/add_transaction_sheet.dart';
 import '../widgets/app_drawer.dart';
@@ -36,9 +38,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _currentIndex = 0;
   final List<TransactionItem> _transactions = [];
+  final List<BudgetItem> _budgets = [];
 
   late final FirestoreService _firestoreService;
   StreamSubscription<List<TransactionItem>>? _transactionsSub;
+  StreamSubscription<List<BudgetItem>>? _budgetsSub;
+  final NotificationService _notificationService = NotificationService();
   String? _lastUserId;
   ShakeDetector? _shakeDetector;
   bool _isAddSheetOpen = false;
@@ -48,7 +53,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _firestoreService = widget.firestoreService ?? FirestoreService();
-    _subscribeToUserTransactions();
+    _subscribeToUserData();
     _initShakeDetector();
     widget.authController?.addListener(_onAuthChanged);
   }
@@ -79,21 +84,39 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   void _onAuthChanged() {
     final currentUserId = widget.authController?.userId ?? 'guest_user';
     if (currentUserId != _lastUserId) {
-      _subscribeToUserTransactions();
+      _subscribeToUserData();
     }
   }
 
-  void _subscribeToUserTransactions() {
+  void _subscribeToUserData() {
     _transactionsSub?.cancel();
+    _budgetsSub?.cancel();
     final userId = widget.authController?.userId ?? 'guest_user';
     _lastUserId = userId;
 
-    _transactionsSub = _firestoreService.streamTransactions(userId).listen((items) {
+    _transactionsSub =
+        _firestoreService.streamTransactions(userId).listen((items) {
       if (!mounted) return;
       setState(() {
         _transactions.clear();
         _transactions.addAll(items);
       });
+      _notificationService.checkBudgetExceeded(
+        transactions: _transactions,
+        budgets: _budgets,
+      );
+    });
+
+    _budgetsSub = _firestoreService.streamBudgets(userId).listen((budgets) {
+      if (!mounted) return;
+      setState(() {
+        _budgets.clear();
+        _budgets.addAll(budgets);
+      });
+      _notificationService.checkBudgetExceeded(
+        transactions: _transactions,
+        budgets: _budgets,
+      );
     });
   }
 
@@ -105,6 +128,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     } catch (_) {}
     widget.authController?.removeListener(_onAuthChanged);
     _transactionsSub?.cancel();
+    _budgetsSub?.cancel();
     super.dispose();
   }
 
@@ -128,6 +152,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
             _transactions.removeWhere((t) => t.id == transaction.id);
             _transactions.insert(0, transaction);
           });
+          _notificationService.checkBudgetExceeded(
+            transactions: _transactions,
+            budgets: _budgets,
+          );
           final userId = widget.authController?.userId ?? 'guest_user';
           try {
             await _firestoreService.saveTransaction(userId, transaction);
@@ -217,6 +245,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       drawer: AppDrawer(
         selectedIndex: _currentIndex,
         authController: widget.authController,
+        firestoreService: _firestoreService,
         onSelectTab: (index) {
           setState(() => _currentIndex = index);
         },
